@@ -6,10 +6,11 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
-	"github.com/petegriffiths/caldav-mirror/internal/ical"
-	"github.com/petegriffiths/caldav-mirror/internal/storage"
+	"github.com/petegriffiths/caldav-mirror/ical"
+	"github.com/petegriffiths/caldav-mirror/storage"
 )
 
 // Syncer handles bidirectional sync with upstream CalDAV.
@@ -21,6 +22,7 @@ type Syncer struct {
 	client       *http.Client
 	syncCh       chan struct{}
 	stopCh       chan struct{}
+	drainMu      sync.Mutex // Prevents concurrent drainOutbox calls
 }
 
 // New creates a new Syncer.
@@ -75,6 +77,9 @@ func (s *Syncer) SyncNow() {
 
 // drainOutbox processes pending operations.
 func (s *Syncer) drainOutbox() {
+	s.drainMu.Lock()
+	defer s.drainMu.Unlock()
+
 	entries, err := s.store.GetPendingOutbox(50)
 	if err != nil {
 		log.Printf("Failed to get outbox: %v", err)

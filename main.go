@@ -9,9 +9,9 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/petegriffiths/caldav-mirror/internal/caldav"
-	"github.com/petegriffiths/caldav-mirror/internal/storage"
-	"github.com/petegriffiths/caldav-mirror/internal/sync"
+	"github.com/petegriffiths/caldav-mirror/caldav"
+	"github.com/petegriffiths/caldav-mirror/storage"
+	"github.com/petegriffiths/caldav-mirror/sync"
 )
 
 func main() {

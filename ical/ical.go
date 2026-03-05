@@ -126,11 +126,12 @@ func parseDateTime(dt string) (time.Time, bool) {
 func unfold(s string) string {
 	// Remove line folding (CRLF followed by space/tab)
 	s = regexp.MustCompile(`\r?\n[ \t]`).ReplaceAllString(s, "")
-	// Unescape
+	// Unescape - backslash MUST be first to avoid misinterpreting \\n as \<newline>
+	s = strings.ReplaceAll(s, `\\`, "\x00") // Placeholder to avoid double-replacement
 	s = strings.ReplaceAll(s, `\n`, "\n")
 	s = strings.ReplaceAll(s, `\,`, ",")
 	s = strings.ReplaceAll(s, `\;`, ";")
-	s = strings.ReplaceAll(s, `\\`, "\\")
+	s = strings.ReplaceAll(s, "\x00", "\\") // Restore backslashes
 	return strings.TrimSpace(s)
 }
 

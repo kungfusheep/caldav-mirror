@@ -52,7 +52,7 @@ type OutboxEntry struct {
 
 // New creates a new Store with the given SQLite database path.
 func New(dbPath string) (*Store, error) {
-	db, err := sql.Open("sqlite3", dbPath+"?_journal_mode=WAL&_busy_timeout=5000")
+	db, err := sql.Open("sqlite3", dbPath+"?_journal_mode=WAL&_busy_timeout=5000&_foreign_keys=ON")
 	if err != nil {
 		return nil, fmt.Errorf("open db: %w", err)
 	}
@@ -103,7 +103,7 @@ func (s *Store) migrate() error {
 	CREATE TABLE IF NOT EXISTS outbox (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		uid TEXT NOT NULL,
-		calendar_id TEXT NOT NULL,
+		calendar_id TEXT NOT NULL REFERENCES calendars(id) ON DELETE CASCADE,
 		operation TEXT NOT NULL CHECK(operation IN ('PUT', 'DELETE')),
 		ics_blob TEXT,
 		attempts INTEGER NOT NULL DEFAULT 0,
@@ -375,7 +375,7 @@ func (s *Store) MarkEventSynced(uid, etag string) error {
 // GetPendingOutbox returns entries to sync, oldest first.
 func (s *Store) GetPendingOutbox(limit int) ([]OutboxEntry, error) {
 	rows, err := s.db.Query(`
-		SELECT id, uid, calendar_id, operation, ics_blob, attempts, COALESCE(last_error, ''), created_at
+		SELECT id, uid, calendar_id, operation, COALESCE(ics_blob, ''), attempts, COALESCE(last_error, ''), created_at
 		FROM outbox
 		ORDER BY created_at
 		LIMIT ?

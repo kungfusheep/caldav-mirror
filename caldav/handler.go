@@ -9,9 +9,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/petegriffiths/caldav-mirror/internal/ical"
-	"github.com/petegriffiths/caldav-mirror/internal/storage"
-	"github.com/petegriffiths/caldav-mirror/internal/sync"
+	"github.com/petegriffiths/caldav-mirror/ical"
+	"github.com/petegriffiths/caldav-mirror/storage"
+	"github.com/petegriffiths/caldav-mirror/sync"
+)
+
+const (
+	maxRequestBodySize = 1 << 20 // 1 MB - reasonable for ICS files
 )
 
 // Handler implements CalDAV protocol endpoints.
@@ -61,7 +65,7 @@ func (h *Handler) handlePropfind(w http.ResponseWriter, r *http.Request) {
 		depth = "1"
 	}
 
-	body, _ := io.ReadAll(r.Body)
+	body, _ := readLimitedBody(r)
 	path := strings.TrimSuffix(r.URL.Path, "/")
 
 	// Root - list calendars
@@ -73,12 +77,20 @@ func (h *Handler) handlePropfind(w http.ResponseWriter, r *http.Request) {
 	// Calendar collection
 	parts := strings.Split(strings.Trim(path, "/"), "/")
 	if len(parts) == 1 {
+		if !validatePathSegment(parts[0]) {
+			http.Error(w, "Invalid path", http.StatusBadRequest)
+			return
+		}
 		h.propfindCalendar(w, parts[0], depth)
 		return
 	}
 
 	// Event
 	if len(parts) == 2 {
+		if !validatePathSegment(parts[0]) || !validatePathSegment(strings.TrimSuffix(parts[1], ".ics")) {
+			http.Error(w, "Invalid path", http.StatusBadRequest)
+			return
+		}
 		h.propfindEvent(w, parts[0], parts[1])
 		return
 	}
@@ -200,7 +212,7 @@ func (h *Handler) propfindEvent(w http.ResponseWriter, calID, uid string) {
 }
 
 func (h *Handler) handleReport(w http.ResponseWriter, r *http.Request) {
-	body, err := io.ReadAll(r.Body)
+	body, err := readLimitedBody(r)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -213,6 +225,11 @@ func (h *Handler) handleReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	calID := parts[0]
+
+	if !validatePathSegment(calID) {
+		http.Error(w, "Invalid calendar ID", http.StatusBadRequest)
+		return
+	}
 
 	// Parse time-range filter
 	start, end := parseTimeRange(string(body))
@@ -252,7 +269,7 @@ func (h *Handler) handleReport(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handlePut(w http.ResponseWriter, r *http.Request) {
-	body, err := io.ReadAll(r.Body)
+	body, err := readLimitedBody(r)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -267,6 +284,12 @@ func (h *Handler) handlePut(w http.ResponseWriter, r *http.Request) {
 	}
 	calID := parts[0]
 	uid := strings.TrimSuffix(parts[1], ".ics")
+
+	// Validate path segments to prevent traversal attacks
+	if !validatePathSegment(calID) || !validatePathSegment(uid) {
+		http.Error(w, "Invalid path", http.StatusBadRequest)
+		return
+	}
 
 	// Ensure calendar exists
 	cal, err := h.store.GetCalendar(calID)
@@ -346,7 +369,14 @@ func (h *Handler) handleGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	calID := parts[0]
 	uid := strings.TrimSuffix(parts[1], ".ics")
+
+	if !validatePathSegment(calID) || !validatePathSegment(uid) {
+		http.Error(w, "Invalid path", http.StatusBadRequest)
+		return
+	}
+
 	evt, err := h.store.GetEvent(uid)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -370,7 +400,13 @@ func (h *Handler) handleDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	calID := parts[0]
 	uid := strings.TrimSuffix(parts[1], ".ics")
+
+	if !validatePathSegment(calID) || !validatePathSegment(uid) {
+		http.Error(w, "Invalid path", http.StatusBadRequest)
+		return
+	}
 
 	if err := h.store.DeleteEvent(uid); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -387,13 +423,13 @@ func (h *Handler) handleDelete(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) handleMkcalendar(w http.ResponseWriter, r *http.Request) {
 	path := strings.Trim(r.URL.Path, "/")
-	if path == "" {
-		http.Error(w, "Calendar ID required", http.StatusBadRequest)
+	if path == "" || !validatePathSegment(path) {
+		http.Error(w, "Invalid calendar ID", http.StatusBadRequest)
 		return
 	}
 
 	// Parse optional display name from body
-	body, _ := io.ReadAll(r.Body)
+	body, _ := readLimitedBody(r)
 	displayName := path
 	if len(body) > 0 {
 		// Try to extract displayname from XML
@@ -475,4 +511,20 @@ func parseTimeRange(body string) (start, end time.Time) {
 	start, _ = time.Parse("20060102T150405Z", m[1])
 	end, _ = time.Parse("20060102T150405Z", m[2])
 	return
+}
+
+// readLimitedBody reads a request body with size limit.
+func readLimitedBody(r *http.Request) ([]byte, error) {
+	return io.ReadAll(io.LimitReader(r.Body, maxRequestBodySize))
+}
+
+// validatePathSegment returns true if segment is safe (no path traversal).
+func validatePathSegment(s string) bool {
+	if s == "" || s == "." || s == ".." {
+		return false
+	}
+	if strings.ContainsAny(s, "/\\") {
+		return false
+	}
+	return true
 }
