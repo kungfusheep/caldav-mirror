@@ -402,6 +402,9 @@ func (h *Handler) handleMkcalendar(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// X-Upstream-Path header allows mapping local ID to different upstream path
+	upstreamPath := r.Header.Get("X-Upstream-Path")
+
 	// Check if exists
 	existing, _ := h.store.GetCalendar(path)
 	if existing != nil {
@@ -409,7 +412,7 @@ func (h *Handler) handleMkcalendar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.store.CreateCalendar(path, displayName); err != nil {
+	if err := h.store.CreateCalendarWithUpstream(path, displayName, upstreamPath); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}

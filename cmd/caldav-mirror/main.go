@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/petegriffiths/caldav-mirror/internal/caldav"
@@ -20,6 +21,7 @@ func main() {
 		upstreamURL  = flag.String("upstream", "", "Upstream CalDAV server URL (e.g., https://caldav.icloud.com)")
 		upstreamUser = flag.String("user", "", "Upstream username")
 		upstreamPass = flag.String("pass", "", "Upstream password (or use CALDAV_UPSTREAM_PASS env)")
+		ensureCal    = flag.String("ensure-calendar", "", "Ensure calendar exists: local-id:upstream-path (e.g., ping:ping-tasks)")
 	)
 	flag.Parse()
 
@@ -34,6 +36,23 @@ func main() {
 		log.Fatalf("Failed to initialize storage: %v", err)
 	}
 	defer store.Close()
+
+	// Ensure calendar exists if specified
+	if *ensureCal != "" {
+		parts := strings.SplitN(*ensureCal, ":", 2)
+		localID := parts[0]
+		upstreamPath := ""
+		if len(parts) > 1 {
+			upstreamPath = parts[1]
+		}
+		if cal, _ := store.GetCalendar(localID); cal == nil {
+			if err := store.CreateCalendarWithUpstream(localID, localID, upstreamPath); err != nil {
+				log.Printf("Warning: failed to create calendar %s: %v", localID, err)
+			} else {
+				log.Printf("Created calendar: %s -> %s", localID, upstreamPath)
+			}
+		}
+	}
 
 	// Initialize upstream syncer (optional - can run without upstream)
 	var syncer *sync.Syncer

@@ -15,12 +15,13 @@ type Store struct {
 
 // Calendar represents a calendar collection.
 type Calendar struct {
-	ID          string
-	DisplayName string
-	CTag        string // Change tag - updates when any event changes
-	Color       string
-	CreatedAt   time.Time
-	SyncedAt    sql.NullTime
+	ID           string
+	DisplayName  string
+	UpstreamPath string // Path on upstream server (e.g., "ping-tasks" when local ID is "ping")
+	CTag         string // Change tag - updates when any event changes
+	Color        string
+	CreatedAt    time.Time
+	SyncedAt     sql.NullTime
 }
 
 // Event represents a calendar event with full ICS passthrough.
@@ -75,6 +76,7 @@ func (s *Store) migrate() error {
 	CREATE TABLE IF NOT EXISTS calendars (
 		id TEXT PRIMARY KEY,
 		display_name TEXT NOT NULL,
+		upstream_path TEXT NOT NULL DEFAULT '',
 		ctag TEXT NOT NULL DEFAULT '',
 		color TEXT NOT NULL DEFAULT '',
 		created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -123,9 +125,9 @@ func (s *Store) migrate() error {
 func (s *Store) GetCalendar(id string) (*Calendar, error) {
 	var c Calendar
 	err := s.db.QueryRow(`
-		SELECT id, display_name, ctag, color, created_at, synced_at
+		SELECT id, display_name, upstream_path, ctag, color, created_at, synced_at
 		FROM calendars WHERE id = ?
-	`, id).Scan(&c.ID, &c.DisplayName, &c.CTag, &c.Color, &c.CreatedAt, &c.SyncedAt)
+	`, id).Scan(&c.ID, &c.DisplayName, &c.UpstreamPath, &c.CTag, &c.Color, &c.CreatedAt, &c.SyncedAt)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -138,7 +140,7 @@ func (s *Store) GetCalendar(id string) (*Calendar, error) {
 // ListCalendars returns all calendars.
 func (s *Store) ListCalendars() ([]Calendar, error) {
 	rows, err := s.db.Query(`
-		SELECT id, display_name, ctag, color, created_at, synced_at
+		SELECT id, display_name, upstream_path, ctag, color, created_at, synced_at
 		FROM calendars ORDER BY display_name
 	`)
 	if err != nil {
@@ -149,7 +151,7 @@ func (s *Store) ListCalendars() ([]Calendar, error) {
 	var calendars []Calendar
 	for rows.Next() {
 		var c Calendar
-		if err := rows.Scan(&c.ID, &c.DisplayName, &c.CTag, &c.Color, &c.CreatedAt, &c.SyncedAt); err != nil {
+		if err := rows.Scan(&c.ID, &c.DisplayName, &c.UpstreamPath, &c.CTag, &c.Color, &c.CreatedAt, &c.SyncedAt); err != nil {
 			return nil, err
 		}
 		calendars = append(calendars, c)
@@ -159,10 +161,28 @@ func (s *Store) ListCalendars() ([]Calendar, error) {
 
 // CreateCalendar creates a new calendar.
 func (s *Store) CreateCalendar(id, displayName string) error {
+	return s.CreateCalendarWithUpstream(id, displayName, "")
+}
+
+// CreateCalendarWithUpstream creates a new calendar with a specific upstream path.
+func (s *Store) CreateCalendarWithUpstream(id, displayName, upstreamPath string) error {
 	_, err := s.db.Exec(`
-		INSERT INTO calendars (id, display_name, ctag) VALUES (?, ?, ?)
-	`, id, displayName, generateCTag())
+		INSERT INTO calendars (id, display_name, upstream_path, ctag) VALUES (?, ?, ?, ?)
+	`, id, displayName, upstreamPath, generateCTag())
 	return err
+}
+
+// GetUpstreamPath returns the upstream path for a calendar (falls back to ID if not set).
+func (s *Store) GetUpstreamPath(calendarID string) (string, error) {
+	var upstreamPath string
+	err := s.db.QueryRow(`SELECT upstream_path FROM calendars WHERE id = ?`, calendarID).Scan(&upstreamPath)
+	if err != nil {
+		return "", err
+	}
+	if upstreamPath == "" {
+		return calendarID, nil // Default to local ID
+	}
+	return upstreamPath, nil
 }
 
 // UpdateCalendarCTag bumps the ctag for a calendar.

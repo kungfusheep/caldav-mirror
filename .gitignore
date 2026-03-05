@@ -1,2 +1,4 @@
 caldav-mirror
 *.db
+*.db-shm
+*.db-wal

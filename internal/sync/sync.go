@@ -114,7 +114,11 @@ func (s *Syncer) drainOutbox() {
 }
 
 func (s *Syncer) pushEvent(calendarID, uid, icsBlob string) error {
-	url := fmt.Sprintf("%s/%s/%s.ics", s.upstreamURL, calendarID, uid)
+	upstreamPath, err := s.store.GetUpstreamPath(calendarID)
+	if err != nil {
+		return fmt.Errorf("get upstream path: %w", err)
+	}
+	url := fmt.Sprintf("%s/%s/%s.ics", s.upstreamURL, upstreamPath, uid)
 
 	req, err := http.NewRequest("PUT", url, strings.NewReader(icsBlob))
 	if err != nil {
@@ -155,7 +159,11 @@ func (s *Syncer) pushEvent(calendarID, uid, icsBlob string) error {
 }
 
 func (s *Syncer) deleteEvent(calendarID, uid string) error {
-	url := fmt.Sprintf("%s/%s/%s.ics", s.upstreamURL, calendarID, uid)
+	upstreamPath, err := s.store.GetUpstreamPath(calendarID)
+	if err != nil {
+		return fmt.Errorf("get upstream path: %w", err)
+	}
+	url := fmt.Sprintf("%s/%s/%s.ics", s.upstreamURL, upstreamPath, uid)
 
 	req, err := http.NewRequest("DELETE", url, nil)
 	if err != nil {
@@ -184,8 +192,12 @@ func (s *Syncer) deleteEvent(calendarID, uid string) error {
 }
 
 func (s *Syncer) handleConflict(calendarID, uid, localICS string) error {
+	upstreamPath, err := s.store.GetUpstreamPath(calendarID)
+	if err != nil {
+		return fmt.Errorf("get upstream path: %w", err)
+	}
 	// Fetch remote version
-	url := fmt.Sprintf("%s/%s/%s.ics", s.upstreamURL, calendarID, uid)
+	url := fmt.Sprintf("%s/%s/%s.ics", s.upstreamURL, upstreamPath, uid)
 
 	req, err := http.NewRequest("GET", url, nil)
 	if err != nil {
@@ -221,7 +233,11 @@ func (s *Syncer) handleConflict(calendarID, uid, localICS string) error {
 }
 
 func (s *Syncer) forcePush(calendarID, uid, icsBlob string) error {
-	url := fmt.Sprintf("%s/%s/%s.ics", s.upstreamURL, calendarID, uid)
+	upstreamPath, err := s.store.GetUpstreamPath(calendarID)
+	if err != nil {
+		return fmt.Errorf("get upstream path: %w", err)
+	}
+	url := fmt.Sprintf("%s/%s/%s.ics", s.upstreamURL, upstreamPath, uid)
 
 	req, err := http.NewRequest("PUT", url, strings.NewReader(icsBlob))
 	if err != nil {
@@ -251,7 +267,11 @@ func (s *Syncer) forcePush(calendarID, uid, icsBlob string) error {
 }
 
 func (s *Syncer) pushWithETag(calendarID, uid, icsBlob, etag string) error {
-	url := fmt.Sprintf("%s/%s/%s.ics", s.upstreamURL, calendarID, uid)
+	upstreamPath, err := s.store.GetUpstreamPath(calendarID)
+	if err != nil {
+		return fmt.Errorf("get upstream path: %w", err)
+	}
+	url := fmt.Sprintf("%s/%s/%s.ics", s.upstreamURL, upstreamPath, uid)
 
 	req, err := http.NewRequest("PUT", url, strings.NewReader(icsBlob))
 	if err != nil {
